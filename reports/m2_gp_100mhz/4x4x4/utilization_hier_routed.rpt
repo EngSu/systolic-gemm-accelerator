@@ -1,0 +1,52 @@
+Copyright 1986-2022 Xilinx, Inc. All Rights Reserved. Copyright 2022-2025 Advanced Micro Devices, Inc. All Rights Reserved.
+--------------------------------------------------------------------------------------------------------------------------------------------------------
+| Tool Version : Vivado v.2025.2 (win64) Build 6299465 Fri Nov 14 19:35:11 GMT 2025
+| Date         : Sat Dec  5 14:23:56 2026
+| Host         : LAPTOP-7T1DPAID running 64-bit major release  (build 9200)
+| Command      : report_utilization -hierarchical -file C:/Users/sumay/systolic-gemm-accelerator/reports/m2_gp_100mhz/4x4x4/utilization_hier_routed.rpt
+| Design       : system_wrapper
+| Device       : xc7z020clg484-1
+| Speed File   : -1
+| Design State : Routed
+--------------------------------------------------------------------------------------------------------------------------------------------------------
+
+Utilization Design Information
+
+Table of Contents
+-----------------
+1. Utilization by Hierarchy
+
+1. Utilization by Hierarchy
+---------------------------
+
++--------------------------------------------------+----------------------------------------------------------------------------------------------------+------------+------------+---------+------+------+--------+--------+------------+
+|                     Instance                     |                                               Module                                               | Total LUTs | Logic LUTs | LUTRAMs | SRLs |  FFs | RAMB36 | RAMB18 | DSP Blocks |
++--------------------------------------------------+----------------------------------------------------------------------------------------------------+------------+------------+---------+------+------+--------+--------+------------+
+| system_wrapper                                   |                                                                                              (top) |        868 |        711 |      96 |   61 | 1275 |      0 |      0 |         16 |
+|   system_i                                       |                                                                                             system |        868 |        711 |      96 |   61 | 1275 |      0 |      0 |         16 |
+|     ps7_axi_periph                               |                                                                            system_ps7_axi_periph_0 |        389 |        329 |       0 |   60 |  468 |      0 |      0 |          0 |
+|       s00_couplers                               |                                                                           s00_couplers_imp_1C0N0JZ |        389 |        329 |       0 |   60 |  468 |      0 |      0 |          0 |
+|         auto_pc                                  |                                                                system_ps7_axi_periph_imp_auto_pc_0 |        389 |        329 |       0 |   60 |  468 |      0 |      0 |          0 |
+|           inst                                   |          system_ps7_axi_periph_imp_auto_pc_0_axi_protocol_converter_v2_1_37_axi_protocol_converter |        389 |        329 |       0 |   60 |  468 |      0 |      0 |          0 |
+|             gen_axilite.gen_b2s_conv.axilite_b2s |                             system_ps7_axi_periph_imp_auto_pc_0_axi_protocol_converter_v2_1_37_b2s |        389 |        329 |       0 |   60 |  468 |      0 |      0 |          0 |
+|               WR.aw_channel_0                    |                  system_ps7_axi_periph_imp_auto_pc_0_axi_protocol_converter_v2_1_37_b2s_aw_channel |         77 |         77 |       0 |    0 |   86 |      0 |      0 |          0 |
+|                 cmd_translator_0                 |              system_ps7_axi_periph_imp_auto_pc_0_axi_protocol_converter_v2_1_37_b2s_cmd_translator |         33 |         33 |       0 |    0 |   68 |      0 |      0 |          0 |
+|               RD.ar_channel_0                    |                  system_ps7_axi_periph_imp_auto_pc_0_axi_protocol_converter_v2_1_37_b2s_ar_channel |         68 |         68 |       0 |    0 |   82 |      0 |      0 |          0 |
+|                 cmd_translator_0                 |            system_ps7_axi_periph_imp_auto_pc_0_axi_protocol_converter_v2_1_37_b2s_cmd_translator_1 |         32 |         32 |       0 |    0 |   68 |      0 |      0 |          0 |
+|               RD.r_channel_0                     |                   system_ps7_axi_periph_imp_auto_pc_0_axi_protocol_converter_v2_1_37_b2s_r_channel |         60 |         14 |       0 |   46 |   24 |      0 |      0 |          0 |
+|               SI_REG                             |                  system_ps7_axi_periph_imp_auto_pc_0_axi_register_slice_v2_1_36_axi_register_slice |        153 |        153 |       0 |    0 |  258 |      0 |      0 |          0 |
+|                 ar.ar_pipe                       |                 system_ps7_axi_periph_imp_auto_pc_0_axi_register_slice_v2_1_36_axic_register_slice |         55 |         55 |       0 |    0 |   66 |      0 |      0 |          0 |
+|                 aw.aw_pipe                       |               system_ps7_axi_periph_imp_auto_pc_0_axi_register_slice_v2_1_36_axic_register_slice_0 |         61 |         61 |       0 |    0 |   68 |      0 |      0 |          0 |
+|                 r.r_pipe                         | system_ps7_axi_periph_imp_auto_pc_0_axi_register_slice_v2_1_36_axic_register_slice__parameterized2 |         27 |         27 |       0 |    0 |   94 |      0 |      0 |          0 |
+|     gemm0                                        |                                                                                     system_gemm0_0 |        462 |        366 |      96 |    0 |  774 |      0 |      0 |         16 |
+|       inst                                       |                                                                system_gemm0_0_os_gemm_axi_lite_top |        462 |        366 |      96 |    0 |  774 |      0 |      0 |         16 |
+|         (inst)                                   |                                                                system_gemm0_0_os_gemm_axi_lite_top |         98 |         98 |       0 |    0 |  228 |      0 |      0 |          0 |
+|         u_accel                                  |                                                                  system_gemm0_0_os_gemm_banked_top |        365 |        269 |      96 |    0 |  546 |      0 |      0 |         16 |
+|           u_array                                |                                                                      system_gemm0_0_os_array_param |        184 |        184 |       0 |    0 |  396 |      0 |      0 |         16 |
+|             GEN_ROWS[3].GEN_COLS[3].u_pe         |                                                                            system_gemm0_0_pe_os_21 |         54 |         54 |       0 |    0 |    0 |      0 |      0 |          1 |
+|             GEN_ROWS[0].GEN_COLS[3].u_pe         |                                                                             system_gemm0_0_pe_os_9 |         58 |         58 |       0 |    0 |   16 |      0 |      0 |          1 |
+|           u_ctrl                                 |                                                                system_gemm0_0_os_mem_prefetch_ctrl |         89 |         89 |       0 |    0 |   22 |      0 |      0 |          0 |
++--------------------------------------------------+----------------------------------------------------------------------------------------------------+------------+------------+---------+------+------+--------+--------+------------+
+* Note: The sum of lower-level cells may be larger than their parent cells total, due to cross-hierarchy LUT combining
+
+

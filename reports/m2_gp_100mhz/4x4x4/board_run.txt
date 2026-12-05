@@ -1,0 +1,53 @@
+M2 board run: GP variant (AXI4-Lite registers), 4x4x4
+=====================================================
+Date:        2026-12-05
+Board:       ZedBoard (XC7Z020-CLG484-1), JTAG boot
+Hardware:    fpga/zedboard/scripts/create_m2_gp.tcl, build/m2_gp/m2_gp.bit
+             FCLK_CLK0 = 100 MHz, gemm0 at 0x43C00000 on M_AXI_GP0
+             Routed timing: WNS +1.710 ns, WHS +0.037 ns, all constraints met
+Software:    sw/baremetal/gemm_test/gemm_test.c + gemm_regs.h, standalone (SDT),
+             Vitis 2025.2, loaded with sw/scripts/run_baremetal.tcl
+CPU / timer: 650 MHz Cortex-A9, global timer 325 MHz (3.08 ns per tick)
+Method:      1 warm-up, then 1000 timed runs on the same data; min/median/max.
+             Every timed result checked against the software reference.
+
+--- Run 1: application built at -O2 (reported numbers) -----------------------
+=== GEMM 4x4x4, GP variant (AXI4-Lite registers) ===
+Built with optimisation on
+Timer: 325000000 Hz
+CONFIG: ROWS=4 COLS=4 K=4
+Correctness: 20 of 20 cases PASS
+Timing over 1000 runs (timer read cost ~43 ns is included):
+  GP load (41 writes)    min    7950.8 ns   median    7969.2 ns   max    8052.3 ns
+  GP start -> DONE       min     516.9 ns   median     532.3 ns   max     563.1 ns
+  GP readback (16 reads) min    2455.4 ns   median    2455.4 ns   max    2575.4 ns
+  GP total               min   10938.5 ns   median   10956.9 ns   max   11190.8 ns
+  ARM software GEMM      min     750.8 ns   median     750.8 ns   max     843.1 ns
+Timed runs with wrong results: 0
+=== ALL PASS ===
+
+--- Run 2: application built at -O0 (for comparison only) --------------------
+=== GEMM 4x4x4, GP variant (AXI4-Lite registers) ===
+Built at -O0: set -O2 before quoting the software baseline
+Timer: 325000000 Hz
+CONFIG: ROWS=4 COLS=4 K=4
+Correctness: 20 of 20 cases PASS
+Timing over 1000 runs (timer read cost ~43 ns is included):
+  GP load (41 writes)    min   11424.6 ns   median   11443.1 ns   max   11510.8 ns
+  GP start -> DONE       min     713.8 ns   median     723.1 ns   max     735.4 ns
+  GP readback (16 reads) min    3769.2 ns   median    3778.5 ns   max    3809.2 ns
+  GP total               min   15916.9 ns   median   15944.6 ns   max   16055.4 ns
+  ARM software GEMM      min    3806.2 ns   median    3806.2 ns   max    3858.5 ns
+Timed runs with wrong results: 0
+=== ALL PASS ===
+
+--- Derived (from the -O2 medians) ------------------------------------------
+Per register write (load / 41):       ~194 ns
+Per register read (readback / 16):    ~153 ns
+Array compute alone:                  K+ROWS+COLS-2 = 10 RUN edges + CLEAR,
+                                      about 0.12 us at 100 MHz (from RTL, not
+                                      measured); START->DONE is mostly the START
+                                      write and status polls.
+Share of GP total:                    load 73%, start->DONE 5%, readback 22%
+GP total vs ARM software:             10.96 us vs 0.75 us (hardware 14.6x slower
+                                      at this size; data movement dominates)

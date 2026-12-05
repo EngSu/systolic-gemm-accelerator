@@ -7,7 +7,7 @@
 # Usage:         From the repository root:
 #                  vivado -mode batch -source fpga/zedboard/scripts/create_ps_hello.tcl
 # Output:        build/ps_hello/ps_hello.xsa  (build/ is ignored by git)
-# Status:        Written for Vivado 2025.2; not yet run.
+# Status:        Run 5 Dec 2026; .xsa booted hello_timer on the ZedBoard.
 ################################################################################
 
 set repo_root [file normalize [file join [file dirname [info script]] .. .. ..]]

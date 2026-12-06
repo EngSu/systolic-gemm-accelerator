@@ -24,13 +24,18 @@ module bram_stream_reader #(
     parameter integer FIFO_DEPTH   = 4,    // must be >= READ_LATENCY + 1
     parameter integer ADDR_WIDTH   = 32
 )(
+    (* X_INTERFACE_INFO = "xilinx.com:signal:clock:1.0 clk CLK" *)
+    (* X_INTERFACE_PARAMETER = "ASSOCIATED_BUSIF m_axis, ASSOCIATED_RESET rst_n" *)
     input  wire                  clk,
+    (* X_INTERFACE_INFO = "xilinx.com:signal:reset:1.0 rst_n RST" *)
+    (* X_INTERFACE_PARAMETER = "POLARITY ACTIVE_LOW" *)
     input  wire                  rst_n,
     input  wire                  start,        // one-cycle pulse
     output wire                  busy,
 
     // Block RAM port (read only)
     (* X_INTERFACE_INFO = "xilinx.com:interface:bram:1.0 BRAM_PORT ADDR" *)
+    (* X_INTERFACE_MODE = "master" *)
     output wire [ADDR_WIDTH-1:0] bram_addr,
     (* X_INTERFACE_INFO = "xilinx.com:interface:bram:1.0 BRAM_PORT CLK" *)
     output wire                  bram_clk,

@@ -1,0 +1,62 @@
+M4b board run: BRAM build, GP push vs BRAM vs BRAM-resident, 4x4x4
+====================================================================
+Date:        2026-12-05
+Board:       ZedBoard (XC7Z020-CLG484-1), JTAG boot
+Hardware:    fpga/zedboard/scripts/create_m4b_bram.tcl, build/m4b_bram/m4b_bram.bit
+             FCLK_CLK0 = 100 MHz; gemm0 at 0x43C00000, AXI BRAM Controller at
+             0x40000000 (4 KB), both on M_AXI_GP0; bram_stream_reader (read
+             latency 1) feeds gemm0/s_axis from the RAM's second port.
+Software:    sw/baremetal/gemm_m4b_test/gemm_m4b_test.c + gemm_regs.h, standalone
+             (SDT), Vitis 2025.2, -O2, loaded with sw/scripts/run_baremetal.tcl
+Method:      same as M2/M4a: 1 warm-up, 1000 timed runs on the same data,
+             min/median/max, every result checked. Packing outside the timed
+             region. "BRAM, operands resident" = the operands are already in the
+             BRAM from the previous measurement; only STREAM_ARM is timed.
+
+--- UART log ------------------------------------------------------------------
+=== GEMM 4x4x4, BRAM build: GP push vs BRAM ===
+Built with optimisation on
+CONFIG: ROWS=4 COLS=4 K=4, packed words=16
+Correctness: 60 of 60 runs PASS (20 cases x 3 paths)
+GP push (packed LOAD_DATA) (SRC_SEL=1), 1000 runs:
+  load                     min    3953.8 ns  median    3969.2 ns  max    4021.5 ns
+  start -> DONE (polled)   min     587.7 ns  median     609.2 ns  max     624.6 ns
+  readback (16 reads)      min    2760.0 ns  median    2763.1 ns  max    2895.4 ns
+  total                    min    7313.8 ns  median    7341.5 ns  max    7538.5 ns
+  CYCLES (compute, PL)     min     13 clk   median     13 clk   max     13 clk  (x10 ns)
+  LOAD_CYCLES (PL)         min    354 clk   median    356 clk   max    356 clk  (x10 ns)
+  wrong results: 0
+BRAM (16 BRAM writes + stream) (SRC_SEL=2), 1000 runs:
+  load                     min    2849.2 ns  median    2855.4 ns  max    2910.8 ns
+  start -> DONE (polled)   min     584.6 ns  median     587.7 ns  max     596.9 ns
+  readback (16 reads)      min    2763.1 ns  median    2763.1 ns  max    2904.6 ns
+  total                    min    6200.0 ns  median    6206.2 ns  max    6406.2 ns
+  CYCLES (compute, PL)     min     13 clk   median     13 clk   max     13 clk  (x10 ns)
+  LOAD_CYCLES (PL)         min     21 clk   median     21 clk   max     21 clk  (x10 ns)
+  wrong results: 0
+BRAM, operands resident (arm only) (SRC_SEL=2), 1000 runs:
+  load                     min     412.3 ns  median     415.4 ns  max     446.2 ns
+  start -> DONE (polled)   min     584.6 ns  median     587.7 ns  max     596.9 ns
+  readback (16 reads)      min    2763.1 ns  median    2763.1 ns  max    2852.3 ns
+  total                    min    3763.1 ns  median    3766.2 ns  max    3886.2 ns
+  CYCLES (compute, PL)     min     13 clk   median     13 clk   max     13 clk  (x10 ns)
+  LOAD_CYCLES (PL)         min     21 clk   median     21 clk   max     21 clk  (x10 ns)
+  wrong results: 0
+ARM software GEMM, 1000 runs:
+  total                    min     750.8 ns  median     750.8 ns  max     886.2 ns
+=== ALL PASS ===
+
+--- Derived (medians, same bitstream) ----------------------------------------
+LOAD_CYCLES:            21 clocks on hardware = TOTAL+4+L predicted in simulation
+                        (16+4+1). GP push needs 356: in-fabric load 17x faster.
+BRAM vs GP push:        load 2.86 vs 3.97 us (1.39x), total 6.21 vs 7.34 us (1.18x).
+                        ~155 ns per BRAM write vs ~220 ns per LOAD_DATA write
+                        (inference: the BRAM controller answers at once, LOAD_DATA
+                        is held until the loader takes the word; not measured).
+Resident operands:      load 0.42 us (one STATUS read + STREAM_ARM), total 3.77 us,
+                        1.95x faster than GP push. Readback is 73% of this total.
+vs M4a (other build):   GP0 accesses ~12% slower here (GP push load 3.97 vs 3.59,
+                        readback 2.76 vs 2.44, LOAD_CYCLES 356 vs 322). Hypothesis:
+                        the interconnect now routes to two slaves. Unverified.
+                        Comparisons are therefore made within one bitstream.
+vs ARM software:        best case (resident) 3.77 vs 0.75 us: hardware 5.0x slower.

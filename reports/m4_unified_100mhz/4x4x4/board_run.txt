@@ -1,0 +1,52 @@
+M4a board run: unified top (gemm_accel_axi_top), legacy vs GP push, 4x4x4
+==========================================================================
+Date:        2026-12-05
+Board:       ZedBoard (XC7Z020-CLG484-1), JTAG boot
+Hardware:    fpga/zedboard/scripts/create_m4_unified.tcl, build/m4_unified/m4_unified.bit
+             FCLK_CLK0 = 100 MHz, gemm0 at 0x43C00000 on M_AXI_GP0, s_axis unconnected
+Software:    sw/baremetal/gemm_m4_test/gemm_m4_test.c + gemm_regs.h, standalone (SDT),
+             Vitis 2025.2, -O2, loaded with sw/scripts/run_baremetal.tcl
+CPU / timer: 650 MHz Cortex-A9, global timer 325 MHz (3.08 ns per tick)
+Method:      same as M2: 1 warm-up, 1000 timed runs on the same data, min/median/max,
+             every result checked. CYCLES and LOAD_CYCLES are 100 MHz PL clocks.
+             Packing to the loader format is done once, outside the timed region.
+
+--- UART log ------------------------------------------------------------------
+=== GEMM 4x4x4, unified top: legacy vs GP push ===
+Built with optimisation on
+CONFIG: ROWS=4 COLS=4 K=4, packed words=16
+Correctness: 40 of 40 runs PASS (20 cases x 2 paths)
+Legacy staging registers (SRC_SEL=0), 1000 runs:
+  load                     min    7793.8 ns  median    7803.1 ns  max    7873.8 ns
+  start -> DONE (polled)   min     523.1 ns  median     532.3 ns  max     575.4 ns
+  readback (16 reads)      min    2440.0 ns  median    2443.1 ns  max    2563.1 ns
+  total                    min   10756.9 ns  median   10772.3 ns  max   11012.3 ns
+  CYCLES (compute, PL)     min     13 clk   median     13 clk   max     13 clk  (x10 ns)
+  wrong results: 0
+GP push (packed LOAD_DATA) (SRC_SEL=1), 1000 runs:
+  load                     min    3578.5 ns  median    3593.8 ns  max    3636.9 ns
+  start -> DONE (polled)   min     523.1 ns  median     529.2 ns  max     566.2 ns
+  readback (16 reads)      min    2440.0 ns  median    2443.1 ns  max    2513.8 ns
+  total                    min    6547.7 ns  median    6566.2 ns  max    6713.8 ns
+  CYCLES (compute, PL)     min     13 clk   median     13 clk   max     13 clk  (x10 ns)
+  LOAD_CYCLES (PL)         min    322 clk   median    322 clk   max    324 clk  (x10 ns)
+  wrong results: 0
+ARM software GEMM, 1000 runs:
+  total                    min     750.8 ns  median     750.8 ns  max     907.7 ns
+=== ALL PASS ===
+
+--- Derived (medians) ----------------------------------------------------------
+GP push vs legacy:      load 2.17x faster (7.80 -> 3.59 us), total 1.64x faster
+                        (10.77 -> 6.57 us). Predicted load: 18 writes x ~194 ns
+                        = ~3.5 us (from M2); measured 3.59 us (~200 ns per write).
+Compute (CYCLES):       13 clocks = 130 ns, equal to K+ROWS+COLS+1 predicted in
+                        simulation, on every run.
+Loader utilisation:     LOAD_CYCLES 322 clocks for 16 words; a gap-free stream
+                        needs 20 (TOTAL+4). The loader waits on GP0 ~94% of the time.
+Cross-check:            LOAD_CYCLES 3.22 us (PL counter) vs CPU-timed load 3.59 us;
+                        the CPU figure also contains the STREAM_ARM write and one
+                        STATUS read. Both clocks derive from the same board oscillator.
+GP push breakdown:      load 55%, start->DONE 8%, readback 37%.
+vs ARM software:        GP push total 6.57 us vs 0.75 us (hardware 8.7x slower).
+Legacy vs M2:           7.80 us here vs 7.97 us in M2 (different bitstream); treated
+                        as build-to-build variation, not an improvement.

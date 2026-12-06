@@ -44,6 +44,7 @@ module gemm_accel_axi_top_tb;
     reg  [31:0] tdata = 0;
     reg         tvalid = 0, tlast = 0;
     wire        tready;
+    wire        stream_start;
 
     gemm_accel_axi_top #(.ROWS(ROWS), .COLS(COLS), .K(K)) dut (
         .s_axi_aclk(clk), .s_axi_aresetn(rst_n),
@@ -52,8 +53,13 @@ module gemm_accel_axi_top_tb;
         .s_axi_bresp(bresp), .s_axi_bvalid(bvalid), .s_axi_bready(1'b1),
         .s_axi_araddr(araddr), .s_axi_arprot(3'd0), .s_axi_arvalid(arvalid), .s_axi_arready(arready),
         .s_axi_rdata(rdata), .s_axi_rresp(rresp), .s_axi_rvalid(rvalid), .s_axi_rready(1'b1),
-        .s_axis_tdata(tdata), .s_axis_tvalid(tvalid), .s_axis_tready(tready), .s_axis_tlast(tlast)
+        .s_axis_tdata(tdata), .s_axis_tvalid(tvalid), .s_axis_tready(tready), .s_axis_tlast(tlast),
+        .stream_start_o(stream_start)
     );
+
+    // stream_start_o must pulse exactly once per STREAM_ARM with SRC_SEL = 2.
+    integer start_pulses = 0;
+    always @(posedge clk) if (rst_n && stream_start) start_pulses = start_pulses + 1;
 
     integer errors = 0, checks = 0, seed;
 
@@ -293,6 +299,12 @@ module gemm_accel_axi_top_tb;
         end
         start_and_check(400, 0);
 
+        checks = checks + 1;
+        // Stream-path arms: NCASES + gap-free + no-tlast
+        if (start_pulses !== NCASES + 2) begin
+            errors = errors + 1;
+            $display("FAIL: stream_start_o pulsed %0d times, expected %0d", start_pulses, NCASES + 2);
+        end
         checks = checks + 1;
         if (tready_violations) begin
             errors = errors + 1;

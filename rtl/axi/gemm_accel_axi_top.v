@@ -71,7 +71,12 @@ module gemm_accel_axi_top #(
     input  wire [31:0]                  s_axis_tdata,
     input  wire                         s_axis_tvalid,
     output wire                         s_axis_tready,
-    input  wire                         s_axis_tlast
+    input  wire                         s_axis_tlast,
+    // One-cycle pulse when STREAM_ARM is accepted with SRC_SEL = 2. Tells an
+    // external stream source (bram_stream_reader) to start sending; this keeps
+    // the s_axis link AXI4-Stream compliant (the source never waits for TREADY
+    // before asserting TVALID).
+    output wire                         stream_start_o
 );
     localparam [1:0] RESP_OKAY = 2'b00, RESP_SLVERR = 2'b10;
     localparam integer COMMAND_ADDR     = 'h000;
@@ -123,6 +128,7 @@ module gemm_accel_axi_top #(
     wire [31:0] ld_tdata  = (src_sel == SRC_GP) ? gp_data : s_axis_tdata;
     wire        ld_tlast  = (src_sel == SRC_GP) ? gp_tlast : s_axis_tlast;
     assign s_axis_tready  = (src_sel == SRC_STREAM) && ld_tready;
+    assign stream_start_o = stream_arm && (src_sel == SRC_STREAM);
     wire        gp_accept = (src_sel == SRC_GP) && gp_pending && ld_tready;
 
     operand_loader #(.DATA_WIDTH(16), .ROWS(ROWS), .COLS(COLS), .K(K)) u_loader (

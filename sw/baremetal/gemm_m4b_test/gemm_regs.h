@@ -30,9 +30,17 @@
 #endif
 
 /* Must match the synthesized IP (checked against CONFIG at startup). */
+/* Must match the bitstream; the test checks CONFIG at start-up.
+ * Override per build, e.g. -DGEMM_K=64 in UserConfig.cmake compile definitions. */
+#ifndef GEMM_M
 #define GEMM_M 4   /* RTL: ROWS */
+#endif
+#ifndef GEMM_K
 #define GEMM_K 4   /* RTL: K    */
+#endif
+#ifndef GEMM_N
 #define GEMM_N 4   /* RTL: COLS */
+#endif
 
 /* ---- Register offsets (byte addresses, 12-bit AXI address space) ---- */
 #define GEMM_REG_COMMAND      0x000u  /* write-only: 0 nop, 1 START, 2 LOAD_BEGIN, 4 COMMIT */
@@ -65,6 +73,8 @@
  * then row k of B, two int16 per word, the earlier value in bits [15:0]. */
 #define GEMM_WORDS_PER_K      ((GEMM_M + GEMM_N + 1) / 2)
 #define GEMM_TOTAL_WORDS      (GEMM_K * GEMM_WORDS_PER_K)
+_Static_assert(GEMM_TOTAL_WORDS * 4 <= 4096, "packed operands exceed the 4 KB BRAM window");
+_Static_assert(GEMM_M <= 16 && GEMM_N <= 16 && GEMM_K <= 255, "outside the RTL's supported sizes");
 
 /* ---- STATUS bits (from the read mux in the RTL) ---- */
 #define GEMM_STAT_LOAD_READY   (1u << 0)

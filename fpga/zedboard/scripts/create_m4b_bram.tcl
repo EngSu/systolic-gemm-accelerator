@@ -9,7 +9,8 @@
 #                One bitstream supports SRC_SEL 0, 1 and 2.
 # Usage:         From the repository root:
 #                  vivado -mode batch -source fpga/zedboard/scripts/create_m4b_bram.tcl
-#                  (optional: -tclargs ROWS K COLS, default 4 4 4)
+#                  (optional: -tclargs ROWS K COLS, default 4 4 4;
+#                   other sizes build in build/m4b_bram_<ROWS>x<K>x<COLS>/)
 # Outputs:       build/m4b_bram/m4b_bram.xsa and .bit   (ignored by git)
 #                reports/m4b_bram_100mhz/<ROWS>x<K>x<COLS>/*.rpt   (tracked)
 # Notes:         gemm0 at 0x43C0_0000 (4 KB); BRAM window at 0x4000_0000 (4 KB,
@@ -24,12 +25,15 @@ if {$argc == 3} { lassign $argv ROWS K COLS }
 if {$ROWS > 16 || $COLS > 16 || $K > 255} { error "Limits: ROWS, COLS <= 16, K <= 255" }
 
 set repo_root [file normalize [file join [file dirname [info script]] .. .. ..]]
-set build_dir [file join $repo_root build m4b_bram]
+# 4x4x4 keeps build/m4b_bram; other sizes get their own folder.
+set cfg ${ROWS}x${K}x${COLS}
+set build_dir [file join $repo_root build [expr {$cfg eq "4x4x4" ? "m4b_bram" : "m4b_bram_$cfg"}]]
 set rpt_dir   [file join $repo_root reports m4b_bram_100mhz ${ROWS}x${K}x${COLS}]
 set part      xc7z020clg484-1
 set base_addr 0x43C00000
 set bram_addr 0x40000000
 set num_words [expr {$K * (($ROWS + $COLS + 1) / 2)}]
+if {$num_words * 4 > 4096} { error "Packed operands ($num_words words) do not fit the 4 KB BRAM window." }
 file mkdir $build_dir $rpt_dir
 
 # Same board-store handling as create_ps_hello.tcl.

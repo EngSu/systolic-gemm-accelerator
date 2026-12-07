@@ -40,8 +40,7 @@ module gemm_accel_axi_top #(
     parameter integer ROWS = 4,
     parameter integer COLS = 4,
     parameter integer K = 4,
-    parameter integer AXI_ADDR_WIDTH = 12,
-    parameter integer ADDR_WIDTH = (K <= 1) ? 1 : $clog2(K)
+    parameter integer AXI_ADDR_WIDTH = 12
 )(
     (* X_INTERFACE_INFO = "xilinx.com:signal:clock:1.0 s_axi_aclk CLK" *)
     (* X_INTERFACE_PARAMETER = "ASSOCIATED_BUSIF s_axi:s_axis, ASSOCIATED_RESET s_axi_aresetn" *)
@@ -78,6 +77,10 @@ module gemm_accel_axi_top #(
     // before asserting TVALID).
     output wire                         stream_start_o
 );
+    // Derived width is a localparam, not a parameter: a Vivado module
+    // reference evaluates parameter defaults once (at K = 4) and keeps them
+    // when only K is changed, which left a K = 64 build with 2-bit indexes.
+    localparam integer ADDR_WIDTH = (K <= 1) ? 1 : $clog2(K);
     localparam [1:0] RESP_OKAY = 2'b00, RESP_SLVERR = 2'b10;
     localparam integer COMMAND_ADDR     = 'h000;
     localparam integer STATUS_ADDR      = 'h004;

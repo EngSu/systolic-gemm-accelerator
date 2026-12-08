@@ -1,0 +1,46 @@
+M4c board run: GEMM 4x255x4, BRAM build (create_m4b_bram.tcl -tclargs 4 255 4)
+Date: 2026-12-08. Board: ZedBoard (XC7Z020), FCLK0 100 MHz, CPU 650 MHz, -O2.
+RTL: main at 27bc6af (ADDR_WIDTH as localparam). Routed: WNS +1.062 ns,
+WHS +0.080 ns, LUT 3164, FD 3197, DSP48E1 16, RAMB18E1 8 (operand banks),
+RAMB36E1 2 (4 KB operand buffer; 1020 words used).
+App: sw/baremetal/gemm_m4b_test/gemm_m4b_test.c, GEMM_K=255 via
+USER_COMPILE_DEFINITIONS. Timer: A9 global timer (325 MHz), 1 warm-up then
+1000 timed runs per path, every run checked against the software reference.
+Note: the "BRAM (16 BRAM writes + stream)" label is fixed text from the K=4
+version; at K=255 the load is 1020 BRAM writes.
+
+Expected from simulation: CYCLES = K+ROWS+COLS+1 = 264; BRAM-path
+LOAD_CYCLES = 1025 (bram_path_tb, ROWS=4 COLS=4 K=255 L=1). Both match below.
+
+--- COM3 output ---
+=== GEMM 4x255x4, BRAM build: GP push vs BRAM ===
+Built with optimisation on
+CONFIG: ROWS=4 COLS=4 K=255, packed words=1020
+Correctness: 60 of 60 runs PASS (20 cases x 3 paths)
+GP push (packed LOAD_DATA) (SRC_SEL=1), 1000 runs:
+  load                     min  224836.9 ns  median  224846.2 ns  max  224978.5 ns
+  start -> DONE (polled)   min    3046.2 ns  median    3184.6 ns  max    3240.0 ns
+  readback (16 reads)      min    2763.1 ns  median    2830.8 ns  max    2963.1 ns
+  total                    min  230676.9 ns  median  230855.4 ns  max  231083.1 ns
+  CYCLES (compute, PL)     min    264 clk   median    264 clk   max    264 clk  (x10 ns)
+  LOAD_CYCLES (PL)         min  22442 clk   median  22442 clk   max  22456 clk  (x10 ns)
+  wrong results: 0
+BRAM (16 BRAM writes + stream) (SRC_SEL=2), 1000 runs:
+  load                     min  153470.8 ns  median  153480.0 ns  max  153627.7 ns
+  start -> DONE (polled)   min   13067.7 ns  median   13255.4 ns  max   13418.5 ns
+  readback (16 reads)      min    2763.1 ns  median    2833.8 ns  max    2926.2 ns
+  total                    min  169360.0 ns  median  169575.4 ns  max  169800.0 ns
+  CYCLES (compute, PL)     min    264 clk   median    264 clk   max    264 clk  (x10 ns)
+  LOAD_CYCLES (PL)         min   1025 clk   median   1025 clk   max   1025 clk  (x10 ns)
+  wrong results: 0
+BRAM, operands resident (arm only) (SRC_SEL=2), 1000 runs:
+  load                     min     409.2 ns  median     418.5 ns  max     467.7 ns
+  start -> DONE (polled)   min   13086.2 ns  median   13264.6 ns  max   13436.9 ns
+  readback (16 reads)      min    2766.2 ns  median    2833.8 ns  max    2926.2 ns
+  total                    min   16295.4 ns  median   16516.9 ns  max   16738.5 ns
+  CYCLES (compute, PL)     min    264 clk   median    264 clk   max    264 clk  (x10 ns)
+  LOAD_CYCLES (PL)         min   1025 clk   median   1025 clk   max   1025 clk  (x10 ns)
+  wrong results: 0
+ARM software GEMM, 1000 runs:
+  total                    min   25692.3 ns  median   25692.3 ns  max   25815.4 ns
+=== ALL PASS ===

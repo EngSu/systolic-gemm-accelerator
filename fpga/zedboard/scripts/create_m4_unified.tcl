@@ -54,6 +54,7 @@ set rtl [list \
     rtl/control/os_mem_prefetch_ctrl.v \
     rtl/top/os_gemm_banked_top.v \
     rtl/loader/operand_loader.v \
+    rtl/stream/result_streamer.v \
     rtl/axi/gemm_accel_axi_top.v ]
 foreach f $rtl {
     set p [file join $repo_root $f]

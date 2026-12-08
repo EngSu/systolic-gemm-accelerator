@@ -38,6 +38,7 @@ module os_gemm_axi_lite_top #(
         .s_axi_rdata(s_axi_rdata), .s_axi_rresp(s_axi_rresp),
         .s_axi_rvalid(s_axi_rvalid), .s_axi_rready(s_axi_rready),
         .s_axis_tdata(32'd0), .s_axis_tvalid(1'b0), .s_axis_tready(unused_tready),
-        .s_axis_tlast(1'b0), .stream_start_o()
+        .s_axis_tlast(1'b0), .stream_start_o(),
+        .m_axis_tdata(), .m_axis_tvalid(), .m_axis_tready(1'b0), .m_axis_tlast()
     );
 endmodule

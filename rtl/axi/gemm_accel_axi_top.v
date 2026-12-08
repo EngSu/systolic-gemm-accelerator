@@ -10,11 +10,14 @@
 //                  SRC_SEL 2  AXI4-Stream slave s_axis (BRAM reader or AXI DMA)
 //                Paths 1 and 2 go through operand_loader. Adds hardware cycle
 //                counters for compute (CYCLES) and loading (LOAD_CYCLES).
+//                Results leave by the RESULT registers or, on command, as one
+//                AXI4-Stream packet on m_axis (result_streamer), for a DMA.
 // Notes:         Register map (byte offsets), unchanged entries as before:
-//                  0x000 COMMAND  W  1 START, 2 LOAD_BEGIN, 4 COMMIT, 8 STREAM_ARM
+//                  0x000 COMMAND  W  1 START, 2 LOAD_BEGIN, 4 COMMIT, 8 STREAM_ARM,
+//                                    16 RESULT_STREAM
 //                  0x004 STATUS   R  b0 LOAD_READY b1 START_READY b2 BUSY
 //                                    b3 DONE_STICKY b4 DONE_PULSE b5 STAGED_ALL
-//                                    b6 LOADER_BUSY b7 LOADER_ERR
+//                                    b6 LOADER_BUSY b7 LOADER_ERR b8 RESULT_BUSY
 //                  0x008 LOAD_INDEX R/W   0x00C CONFIG R {K,COLS,ROWS}
 //                  0x010 SRC_SEL  R/W  0, 1 or 2; write only when idle
 //                  0x014 LOAD_DATA W   SRC_SEL=1 and loader armed; the write
@@ -23,9 +26,17 @@
 //                  0x018 CYCLES   R  clocks from the START pulse to DONE
 //                  0x01C LOAD_CYCLES R  clocks from STREAM_ARM to loader done
 //                  0x100 A_STAGE, 0x140 B_STAGE, 0x200 RESULT  (unchanged)
+//                RESULT_STREAM sends C[0][0], C[0][1], ... C[ROWS-1][COLS-1]
+//                (RESULT register order) on m_axis, tlast on the last word.
+//                It is accepted only when results are valid (DONE_STICKY, not
+//                busy) and no packet is in flight; START is refused while a
+//                packet is in flight, so the results cannot change under it.
+//                LOAD_BEGIN and STREAM_ARM clear DONE_STICKY, so issue
+//                RESULT_STREAM before arming the next load.
 //                Legacy LOAD_BEGIN, COMMIT, LOAD_INDEX and stage writes are
 //                accepted only when SRC_SEL = 0. START is refused while the
-//                loader is busy. Illegal accesses return SLVERR.
+//                loader or the result streamer is busy. Illegal accesses
+//                return SLVERR.
 //                Two guards are defensive: the LOAD_DATA word limit and the
 //                !ld_busy term on START. With one outstanding AXI4-Lite
 //                transaction neither condition can be reached (the loader is
@@ -43,7 +54,7 @@ module gemm_accel_axi_top #(
     parameter integer AXI_ADDR_WIDTH = 12
 )(
     (* X_INTERFACE_INFO = "xilinx.com:signal:clock:1.0 s_axi_aclk CLK" *)
-    (* X_INTERFACE_PARAMETER = "ASSOCIATED_BUSIF s_axi:s_axis, ASSOCIATED_RESET s_axi_aresetn" *)
+    (* X_INTERFACE_PARAMETER = "ASSOCIATED_BUSIF s_axi:s_axis:m_axis, ASSOCIATED_RESET s_axi_aresetn" *)
     input  wire                         s_axi_aclk,
     input  wire                         s_axi_aresetn,
     // AXI4-Lite slave
@@ -75,7 +86,12 @@ module gemm_accel_axi_top #(
     // external stream source (bram_stream_reader) to start sending; this keeps
     // the s_axis link AXI4-Stream compliant (the source never waits for TREADY
     // before asserting TVALID).
-    output wire                         stream_start_o
+    output wire                         stream_start_o,
+    // AXI4-Stream master (results, one packet of ROWS*COLS 32-bit words)
+    output wire [31:0]                  m_axis_tdata,
+    output wire                         m_axis_tvalid,
+    input  wire                         m_axis_tready,
+    output wire                         m_axis_tlast
 );
     // Derived width is a localparam, not a parameter: a Vivado module
     // reference evaluates parameter defaults once (at K = 4) and keeps them
@@ -114,6 +130,8 @@ module gemm_accel_axi_top #(
     reg  [15:0] gp_word_count;       // words accepted on the GP path
     reg  [31:0] cycles, load_cycles;
     reg         cyc_run, load_cyc_run;
+    reg         res_start;           // one-cycle pulse to the result streamer
+    wire        res_busy;
 
     // ---------------- loader ----------------
     wire                  ld_busy, ld_done, ld_err;
@@ -157,6 +175,14 @@ module gemm_accel_axi_top #(
         .busy(busy), .done(done), .c_flat(c_flat)
     );
 
+    // ---------------- result stream ----------------
+    result_streamer #(.NUM_WORDS(ROWS * COLS)) u_results (
+        .clk(s_axi_aclk), .rst_n(s_axi_aresetn),
+        .start(res_start), .data_flat(c_flat), .busy(res_busy),
+        .m_tvalid(m_axis_tvalid), .m_tready(m_axis_tready),
+        .m_tdata(m_axis_tdata), .m_tlast(m_axis_tlast)
+    );
+
     // ---------------- AXI4-Lite write path ----------------
     reg [AXI_ADDR_WIDTH-1:0] awaddr_q;
     reg [31:0] wdata_q;
@@ -175,11 +201,12 @@ module gemm_accel_axi_top #(
             if (awaddr_q == COMMAND_ADDR) begin
                 case (wdata_q)
                     32'd0: write_allowed = 1'b1;                                   // no-op
-                    32'd1: write_allowed = start_ready && !ld_busy;                // START
+                    32'd1: write_allowed = start_ready && !ld_busy && !res_busy;   // START
                     32'd2: write_allowed = legacy && load_ready;                   // LOAD_BEGIN
                     32'd4: write_allowed = legacy && load_ready &&
                                (&a_stage_written) && (&b_stage_written) && (load_index < K); // COMMIT
                     32'd8: write_allowed = !legacy && load_ready && !ld_busy;      // STREAM_ARM
+                    32'd16: write_allowed = (done_sticky || done) && !busy && !res_busy; // RESULT_STREAM
                     default: write_allowed = 1'b0;
                 endcase
             end else if (awaddr_q == LOAD_INDEX_ADDR) begin
@@ -210,11 +237,12 @@ module gemm_accel_axi_top #(
             load_index <= {ADDR_WIDTH{1'b0}};
             accel_start <= 1'b0;  accel_load_begin <= 1'b0;  accel_commit <= 1'b0;
             done_sticky <= 1'b0;
-            src_sel <= SRC_LEGACY;  stream_arm <= 1'b0;
+            src_sel <= SRC_LEGACY;  stream_arm <= 1'b0;  res_start <= 1'b0;
             gp_pending <= 1'b0;  gp_data <= 32'd0;  gp_word_count <= 16'd0;
         end else begin
             accel_start <= 1'b0;  accel_load_begin <= 1'b0;  accel_commit <= 1'b0;
             stream_arm  <= 1'b0;
+            res_start   <= 1'b0;
             if (done)
                 done_sticky <= 1'b1;
 
@@ -265,6 +293,8 @@ module gemm_accel_axi_top #(
                                 stream_arm    <= 1'b1;
                                 done_sticky   <= 1'b0;
                                 gp_word_count <= 16'd0;
+                            end else if (wdata_q == 32'd16) begin
+                                res_start <= 1'b1;
                             end
                         end else if (awaddr_q == LOAD_INDEX_ADDR) begin
                             load_index <= wdata_q[ADDR_WIDTH-1:0];
@@ -321,7 +351,7 @@ module gemm_accel_axi_top #(
         read_allowed = 1'b0;
         if (s_axi_araddr[1:0] == 2'b00) begin
             if (s_axi_araddr == STATUS_ADDR) begin
-                read_data_comb = {24'd0, ld_err, ld_busy,
+                read_data_comb = {23'd0, res_busy, ld_err, ld_busy,
                     ((&a_stage_written) && (&b_stage_written)),
                     done, (done_sticky || done), busy, start_ready, load_ready};
                 read_allowed = 1'b1;

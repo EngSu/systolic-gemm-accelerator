@@ -15,6 +15,13 @@
 //                     never high unless SRC_SEL=2 (checked on every edge)
 //                  6. Missing s_axis_tlast sets STATUS.LOADER_ERR, which stays
 //                     set until the next STREAM_ARM
+//                  7. Result stream: after every run, RESULT_STREAM sends the
+//                     results on m_axis (random back-pressure on most runs),
+//                     checked word by word with tlast on the last; one packet
+//                     per accepted command, none otherwise; STATUS.RESULT_BUSY
+//                     while in flight; SLVERR for RESULT_STREAM before DONE,
+//                     after STREAM_ARM or while a packet is in flight, and for
+//                     START while a packet is in flight
 //                Results are checked against a 32-bit wrapping reference.
 // Parameters:    ROWS, COLS, K, NCASES, SEED (iverilog -P).
 ////////////////////////////////////////////////////////////////////////////////
@@ -45,6 +52,9 @@ module gemm_accel_axi_top_tb;
     reg         tvalid = 0, tlast = 0;
     wire        tready;
     wire        stream_start;
+    wire [31:0] m_tdata;
+    wire        m_tvalid, m_tlast;
+    reg         m_tready = 1;
 
     gemm_accel_axi_top #(.ROWS(ROWS), .COLS(COLS), .K(K)) dut (
         .s_axi_aclk(clk), .s_axi_aresetn(rst_n),
@@ -54,8 +64,32 @@ module gemm_accel_axi_top_tb;
         .s_axi_araddr(araddr), .s_axi_arprot(3'd0), .s_axi_arvalid(arvalid), .s_axi_arready(arready),
         .s_axi_rdata(rdata), .s_axi_rresp(rresp), .s_axi_rvalid(rvalid), .s_axi_rready(1'b1),
         .s_axis_tdata(tdata), .s_axis_tvalid(tvalid), .s_axis_tready(tready), .s_axis_tlast(tlast),
-        .stream_start_o(stream_start)
+        .stream_start_o(stream_start),
+        .m_axis_tdata(m_tdata), .m_axis_tvalid(m_tvalid), .m_axis_tready(m_tready), .m_axis_tlast(m_tlast)
     );
+
+    // ---------- result stream sink ----------
+    // m_bp = 1: random back-pressure; tready may be high before tvalid.
+    integer m_bp = 0, m_got = 0, m_packets = 0, m_cmds = 0;
+    reg [31:0] m_words [0:ROWS*COLS-1];
+    reg m_hold = 0;   // tb holds m_tready low on purpose
+    always @(negedge clk) if (!m_hold) m_tready <= m_bp ? ($random(seed) % 3 != 0) : 1'b1;
+    always @(posedge clk) if (rst_n && m_tvalid && m_tready) begin
+        if (m_got < ROWS*COLS) m_words[m_got] = m_tdata;
+        if (m_tlast !== (m_got == ROWS*COLS - 1)) begin
+            errors = errors + 1;  $display("FAIL: m_axis tlast wrong at word %0d", m_got);
+        end
+        if (m_tlast) m_packets = m_packets + 1;
+        m_got = m_got + 1;
+    end
+    // AXI4-Stream rule on m_axis: hold tvalid, tdata and tlast until accepted.
+    reg mpv = 0;  reg [31:0] mpd;  reg mpl;
+    always @(posedge clk) begin
+        if (mpv && !(m_tvalid && m_tdata === mpd && m_tlast === mpl)) begin
+            errors = errors + 1;  $display("FAIL: m_axis changed before the handshake");
+        end
+        mpv <= m_tvalid && !m_tready;  mpd <= m_tdata;  mpl <= m_tlast;
+    end
 
     // stream_start_o must pulse exactly once per STREAM_ARM with SRC_SEL = 2.
     integer start_pulses = 0;
@@ -169,6 +203,34 @@ module gemm_accel_axi_top_tb;
                 errors = errors + 1;
                 $display("FAIL case %0d: CYCLES=%0d, expected %0d", id, d, K + ROWS + COLS + 1);
             end
+            result_stream_check(id);
+        end
+    endtask
+
+    task result_stream_check(input integer id);
+        integer rr, cc, t;
+        begin
+            m_got = 0;  m_bp = (id % 4 != 0);
+            expect_write(COMMAND, 16, OKAY, "RESULT_STREAM");
+            m_cmds = m_cmds + 1;
+            t = 0;
+            while (m_got < ROWS*COLS && t < 40 * ROWS*COLS + 50) begin @(negedge clk); t = t + 1; end
+            repeat (2) @(negedge clk);
+            axi_read(STATUS, d, r);  checks = checks + 1;
+            if (d[8] || m_got !== ROWS*COLS) begin
+                errors = errors + 1;
+                $display("FAIL case %0d: result stream gave %0d words, RESULT_BUSY=%b", id, m_got, d[8]);
+            end
+            for (rr = 0; rr < ROWS; rr = rr + 1)
+                for (cc = 0; cc < COLS; cc = cc + 1) begin
+                    checks = checks + 1;
+                    if ($signed(m_words[rr*COLS + cc]) !== C_ref[rr][cc]) begin
+                        errors = errors + 1;
+                        $display("FAIL case %0d stream C[%0d][%0d] got %0d expected %0d",
+                                 id, rr, cc, $signed(m_words[rr*COLS + cc]), C_ref[rr][cc]);
+                    end
+                end
+            m_bp = 0;
         end
     endtask
 
@@ -205,7 +267,7 @@ module gemm_accel_axi_top_tb;
         end
     endtask
 
-    integer n, k2;
+    integer n, k2, t_wait;
 
     // Continuous check: the stream port must never offer ready unless the
     // stream path is selected, or a DMA's words would be taken and dropped.
@@ -229,6 +291,7 @@ module gemm_accel_axi_top_tb;
         expect_write(LOAD_DATA, 0, SLVERR, "LOAD_DATA with SRC_SEL=0");
         expect_write(SRC_SEL, 3, SLVERR, "SRC_SEL=3");
         expect_write(CYCLES, 0, SLVERR, "write to read-only CYCLES");
+        expect_write(COMMAND, 16, SLVERR, "RESULT_STREAM before any DONE");
 
         // 1. GP push path
         expect_write(SRC_SEL, 1, OKAY, "SRC_SEL=1");
@@ -254,6 +317,28 @@ module gemm_accel_axi_top_tb;
         for (k2 = 0; k2 < TOTAL; k2 = k2 + 1) expect_write(LOAD_DATA, words[k2], OKAY, "LOAD_DATA");
         wait_loader_idle;
         start_and_check(100, 1);
+
+        // 7b. Result stream protection: hold the sink so a packet stays in flight.
+        m_hold = 1;  @(negedge clk) m_tready = 0;  m_got = 0;
+        expect_write(COMMAND, 16, OKAY, "RESULT_STREAM (sink stalled)");
+        m_cmds = m_cmds + 1;
+        axi_read(STATUS, d, r);  checks = checks + 1;
+        if (!d[8]) begin errors = errors + 1; $display("FAIL: RESULT_BUSY low with a packet in flight"); end
+        expect_write(COMMAND, 16, SLVERR, "RESULT_STREAM while a packet is in flight");
+        expect_write(COMMAND, 1, SLVERR, "START while a packet is in flight");
+        m_hold = 0;
+        t_wait = 0;  while (m_got < ROWS*COLS && t_wait < 1000) begin @(negedge clk); t_wait = t_wait + 1; end
+        checks = checks + 1;
+        for (k2 = 0; k2 < ROWS*COLS; k2 = k2 + 1)
+            if ($signed(m_words[k2]) !== C_ref[k2 / COLS][k2 % COLS]) begin
+                errors = errors + 1;  $display("FAIL: stalled packet word %0d", k2);
+            end
+        // STREAM_ARM clears DONE_STICKY: results may no longer be streamed.
+        expect_write(COMMAND, 8, OKAY, "STREAM_ARM (GP, then abandon)");
+        expect_write(COMMAND, 16, SLVERR, "RESULT_STREAM after STREAM_ARM");
+        for (k2 = 0; k2 < TOTAL; k2 = k2 + 1) expect_write(LOAD_DATA, words[k2], OKAY, "LOAD_DATA");
+        wait_loader_idle;
+        start_and_check(101, 1);
 
         // 2. Stream path, random gaps
         expect_write(SRC_SEL, 2, OKAY, "SRC_SEL=2");
@@ -304,6 +389,12 @@ module gemm_accel_axi_top_tb;
         if (start_pulses !== NCASES + 2) begin
             errors = errors + 1;
             $display("FAIL: stream_start_o pulsed %0d times, expected %0d", start_pulses, NCASES + 2);
+        end
+        checks = checks + 1;
+        checks = checks + 1;
+        if (m_packets !== m_cmds) begin
+            errors = errors + 1;
+            $display("FAIL: %0d result packets for %0d accepted RESULT_STREAM commands", m_packets, m_cmds);
         end
         checks = checks + 1;
         if (tready_violations) begin

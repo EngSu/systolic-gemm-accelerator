@@ -45,7 +45,8 @@ module bram_path_tb;
         .s_axi_araddr(araddr), .s_axi_arprot(3'd0), .s_axi_arvalid(arvalid), .s_axi_arready(arready),
         .s_axi_rdata(rdata), .s_axi_rresp(rresp), .s_axi_rvalid(rvalid), .s_axi_rready(1'b1),
         .s_axis_tdata(axis_tdata), .s_axis_tvalid(axis_tvalid), .s_axis_tready(axis_tready),
-        .s_axis_tlast(axis_tlast), .stream_start_o(stream_start));
+        .s_axis_tlast(axis_tlast), .stream_start_o(stream_start),
+        .m_axis_tdata(), .m_axis_tvalid(), .m_axis_tready(1'b0), .m_axis_tlast());
 
     bram_stream_reader #(.NUM_WORDS(TOTAL), .READ_LATENCY(READ_LATENCY),
                          .FIFO_DEPTH(READ_LATENCY + 3)) reader (

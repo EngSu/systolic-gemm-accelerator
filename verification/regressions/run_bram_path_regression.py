@@ -24,6 +24,7 @@ CORE = [
     "rtl/control/os_mem_prefetch_ctrl.v",
     "rtl/top/os_gemm_banked_top.v",
     "rtl/loader/operand_loader.v",
+    "rtl/stream/result_streamer.v",
     "rtl/axi/gemm_accel_axi_top.v",
 ]
 READER = "rtl/stream/bram_stream_reader.v"

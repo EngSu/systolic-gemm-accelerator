@@ -28,7 +28,7 @@ CORE = [
 ]
 READER = "rtl/stream/bram_stream_reader.v"
 READER_CASES = [(n, l) for n in (1, 7, 16, 64) for l in (1, 2, 3)]          # (NUM_WORDS, READ_LATENCY)
-PATH_CASES = [(4, 4, 4, 1), (4, 4, 4, 2), (3, 4, 5, 1), (1, 1, 1, 1),
+PATH_CASES = [(4, 4, 64, 1), (4, 4, 255, 1), (4, 4, 4, 1), (4, 4, 4, 2), (3, 4, 5, 1), (1, 1, 1, 1),
               (5, 2, 3, 3), (4, 4, 16, 1)]                                   # (ROWS, COLS, K, READ_LATENCY)
 
 

@@ -146,7 +146,7 @@ module bram_path_tb;
             make_case(n == 0 ? 2 : 0);
             expect_write(COMMAND, 8, OKAY, "STREAM_ARM");
             polls = 0;  d = 32'h40;
-            while ((d[6] || rd_busy) && polls < 200) begin axi_read(STATUS, d, r); polls = polls + 1; end
+            while ((d[6] || rd_busy) && polls < 200 + TOTAL) begin axi_read(STATUS, d, r); polls = polls + 1; end
             checks = checks + 1;
             if (!d[1] || d[6] || d[7] || rd_busy) begin
                 errors = errors + 1;

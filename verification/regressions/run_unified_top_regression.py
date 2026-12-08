@@ -27,7 +27,7 @@ CORE = [
     "rtl/axi/gemm_accel_axi_top.v",
 ]
 LEGACY_SHAPES = [(2, 2, 2), (3, 3, 3), (4, 4, 4), (2, 4, 3)]          # (ROWS, K, COLS)
-NEW_SHAPES = [(4, 4, 4), (3, 4, 5), (2, 2, 2), (1, 1, 1), (5, 2, 3), (4, 4, 16)]  # (ROWS, COLS, K)
+NEW_SHAPES = [(4, 4, 64), (4, 4, 255), (4, 4, 4), (3, 4, 5), (2, 2, 2), (1, 1, 1), (5, 2, 3), (4, 4, 16)]  # (ROWS, COLS, K)
 
 
 def sim(top, params, extra, out_dir, tag):

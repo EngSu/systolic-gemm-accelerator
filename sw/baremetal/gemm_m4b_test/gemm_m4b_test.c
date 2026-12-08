@@ -32,6 +32,27 @@
 #include "xtime_l.h"
 #endif
 #include "gemm_regs.h"
+#include "xil_exception.h"
+
+/* ---- abort trace: where was the program when a data abort hit? ----
+ * A bus error (SLVERR/DECERR) on a GP0 or BRAM access becomes a data abort
+ * on the A9. The BSP's default handler spins silently; this one prints the
+ * fault status (DFSR), fault address (DFAR) and the last step reached. */
+static volatile const char *g_step = "init";
+static volatile int g_case = -1, g_src = -1, g_word = -1;
+
+static void abort_handler(void *cb)
+{
+    (void)cb;
+    uint32_t dfsr, dfar;
+    __asm__ volatile("mrc p15, 0, %0, c5, c0, 0" : "=r"(dfsr));
+    __asm__ volatile("mrc p15, 0, %0, c6, c0, 0" : "=r"(dfar));
+    xil_printf("\r\n*** DATA ABORT: DFSR=0x%x DFAR=0x%x\r\n", dfsr, dfar);
+    xil_printf("*** step=%s case=%d src=%d word=%d\r\n", g_step, g_case, g_src, g_word);
+    xil_printf("*** STATUS=0x%x SRC_SEL=0x%x LOAD_INDEX=%d LOAD_CYCLES=%d\r\n", gemm_rd(GEMM_REG_STATUS),
+               gemm_rd(GEMM_REG_SRC_SEL), (int)gemm_rd(GEMM_REG_LOAD_INDEX), (int)gemm_rd(GEMM_REG_LOAD_CYCLES));
+    for (;;) ;
+}
 
 #define TIMER_HZ    ((double)(COUNTS_PER_SECOND))   /* see hello_timer.c */
 #define POLL_LIMIT  100000u
@@ -94,13 +115,18 @@ static int wait_status(uint32_t mask, uint32_t want)
 
 static int load_legacy(void)
 {
+    g_step = "load_legacy: wait LOAD_READY";
     if (wait_status(GEMM_STAT_LOAD_READY, GEMM_STAT_LOAD_READY)) return -1;
+    g_step = "legacy LOAD_BEGIN";
     gemm_wr(GEMM_REG_COMMAND, GEMM_CMD_LOAD_BEGIN);
     for (int k = 0; k < GEMM_K; k++) {
-        gemm_wr(GEMM_REG_LOAD_INDEX, (uint32_t)k);
+        g_word = k;
+        g_step = "legacy LOAD_INDEX";  gemm_wr(GEMM_REG_LOAD_INDEX, (uint32_t)k);
+        g_step = "legacy A_STAGE";
         for (int r = 0; r < GEMM_M; r++) gemm_wr(GEMM_REG_A_STAGE(r), (uint32_t)(uint16_t)A[r][k]);
+        g_step = "legacy B_STAGE";
         for (int c = 0; c < GEMM_N; c++) gemm_wr(GEMM_REG_B_STAGE(c), (uint32_t)(uint16_t)B[k][c]);
-        gemm_wr(GEMM_REG_COMMAND, GEMM_CMD_COMMIT);
+        g_step = "legacy COMMIT";      gemm_wr(GEMM_REG_COMMAND, GEMM_CMD_COMMIT);
     }
     return 0;
 }
@@ -109,23 +135,29 @@ static int load_legacy(void)
  * application that keeps its data in the packed format. */
 static int load_gp(void)
 {
+    g_step = "load_gp";
     if (wait_status(GEMM_STAT_LOAD_READY, GEMM_STAT_LOAD_READY)) return -1;
     gemm_wr(GEMM_REG_COMMAND, GEMM_CMD_STREAM_ARM);
-    for (int w = 0; w < GEMM_TOTAL_WORDS; w++) gemm_wr(GEMM_REG_LOAD_DATA, packed[w]);
+    for (int w = 0; w < GEMM_TOTAL_WORDS; w++) { g_word = w; gemm_wr(GEMM_REG_LOAD_DATA, packed[w]); }
     return 0;
 }
 
 static int load_bram(void)
 {
+    g_step = "load_bram";
     if (wait_status(GEMM_STAT_LOAD_READY, GEMM_STAT_LOAD_READY)) return -1;
-    for (int w = 0; w < GEMM_TOTAL_WORDS; w++)
+    for (int w = 0; w < GEMM_TOTAL_WORDS; w++) {
+        g_word = w;
         Xil_Out32(GEMM_BRAM_BASEADDR + 4u * (uint32_t)w, packed[w]);
+    }
+    g_step = "load_bram: STREAM_ARM";
     gemm_wr(GEMM_REG_COMMAND, GEMM_CMD_STREAM_ARM);
     return 0;
 }
 
 static int load_bram_resident(void)   /* operands already in the BRAM */
 {
+    g_step = "load_bram_resident";
     if (wait_status(GEMM_STAT_LOAD_READY, GEMM_STAT_LOAD_READY)) return -1;
     gemm_wr(GEMM_REG_COMMAND, GEMM_CMD_STREAM_ARM);
     return 0;
@@ -133,13 +165,17 @@ static int load_bram_resident(void)   /* operands already in the BRAM */
 
 static int run(void)
 {
+    g_step = "run: wait START_READY";
     if (wait_status(GEMM_STAT_START_READY | GEMM_STAT_LOADER_BUSY, GEMM_STAT_START_READY)) return -2;
+    g_step = "run: START";
     gemm_wr(GEMM_REG_COMMAND, GEMM_CMD_START);
+    g_step = "run: wait DONE";
     return wait_status(GEMM_STAT_DONE_STICKY, GEMM_STAT_DONE_STICKY);
 }
 
 static void readback(void)
 {
+    g_step = "readback";
     for (int r = 0; r < GEMM_M; r++)
         for (int c = 0; c < GEMM_N; c++)
             C_hw[r][c] = (int32_t)gemm_rd(GEMM_REG_RESULT(r, c));
@@ -182,6 +218,7 @@ static int measure(const char *label, uint32_t src, load_fn load, int with_lcyc)
 {
     XTime t0, t1, t2, t3;
     int bad = 0;
+    g_case = -2;  g_src = (int)src;  g_step = label;
     gemm_wr(GEMM_REG_SRC_SEL, src);
     if (load() || run()) { xil_printf("FAIL: warm-up (%s)\r\n", label); return 1; }
     readback();
@@ -212,6 +249,8 @@ static int measure(const char *label, uint32_t src, load_fn load, int with_lcyc)
 int main(void)
 {
     int fails = 0;
+    Xil_ExceptionRegisterHandler(XIL_EXCEPTION_ID_DATA_ABORT_INT, (Xil_ExceptionHandler)abort_handler, NULL);
+    __asm__ volatile("cpsie a" ::: "memory");   /* report refused (SLVERR) writes as aborts */
     usleep(1);
     xil_printf("\r\n=== GEMM %dx%dx%d, BRAM build: GP push vs BRAM ===\r\n", GEMM_M, GEMM_K, GEMM_N);
 #if defined(__OPTIMIZE__)
@@ -227,18 +266,34 @@ int main(void)
         return 1;
     }
     if (gemm_rd(GEMM_REG_SRC_SEL) != 0) { xil_printf("FAIL: SRC_SEL not 0 after reset (wrong bitstream?)\r\n"); return 1; }
+    /* The index register must hold K-1: catches a hardware index width that
+     * does not match K (seen once: ADDR_WIDTH frozen at the K = 4 value). */
+    gemm_wr(GEMM_REG_LOAD_INDEX, GEMM_K - 1);
+    if (gemm_rd(GEMM_REG_LOAD_INDEX) != GEMM_K - 1) {
+        xil_printf("FAIL: LOAD_INDEX reads %d after writing %d (index width wrong for K)\r\n",
+                   (int)gemm_rd(GEMM_REG_LOAD_INDEX), GEMM_K - 1);
+        return 1;
+    }
 
     /* Correctness on both paths, alternating, no reset between cases. */
     int bad_cases = 0;
     for (int id = 0; id < NUM_CASES; id++) {
         fill_case(id);  sw_gemm(C_ref);  pack();
         for (uint32_t src = GEMM_SRC_LEGACY; src <= GEMM_SRC_STREAM; src++) {
+            g_case = id;  g_src = (int)src;  g_word = -1;  g_step = "write SRC_SEL";
             gemm_wr(GEMM_REG_SRC_SEL, src);
             int rc = (src == GEMM_SRC_STREAM) ? load_bram() :
                      (src == GEMM_SRC_GP) ? load_gp() : load_legacy();
-            rc |= run();
+            int rr = run();
+            if (rr) {
+                xil_printf("case %d src %d: run() = %d (load rc %d), STATUS=0x%x LOAD_INDEX=%d LOAD_CYCLES=%d\r\n",
+                           id, (int)src, rr, rc, (unsigned)gemm_rd(GEMM_REG_STATUS),
+                           (int)gemm_rd(GEMM_REG_LOAD_INDEX), (int)gemm_rd(GEMM_REG_LOAD_CYCLES));
+                bad_cases++;
+                continue;
+            }
             readback();
-            if (rc || mismatches(C_hw, 1)) { xil_printf("case %d src %lu: FAIL\r\n", id, (unsigned long)src); bad_cases++; }
+            if (rc || mismatches(C_hw, 1)) { xil_printf("case %d src %d: FAIL\r\n", id, (int)src); bad_cases++; }
         }
         if (gemm_rd(GEMM_REG_STATUS) & GEMM_STAT_LOADER_ERR) { xil_printf("case %d: LOADER_ERR set\r\n", id); bad_cases++; }
     }

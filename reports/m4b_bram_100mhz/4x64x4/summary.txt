@@ -1,0 +1,8 @@
+config=4x64x4 fclk0_mhz=100
+base_addr=0x43C00000 bram_addr=0x40000000 wns_ns=0.929 whs_ns=0.042
+LUT=2541
+FD=2798
+DSP48E1=16
+RAM32M=0
+RAMB18E1=8
+RAMB36E1=2
